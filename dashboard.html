@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>IoT 4-DoF Robot Arm Control Dashboard</title>
+
+    <!-- Library MQTT -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            max-width: 680px;
+            width: 100%;
+            background: #1e293b;
+            border-radius: 16px;
+            padding: 28px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 1.5rem;
+            color: #38bdf8;
+            text-align: center;
+        }
+
+        .status-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #0f172a;
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            border: 1px solid #334155;
+            gap: 10px;
+        }
+
+        .badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: bold;
+        }
+
+        .connected {
+            background: #166534;
+            color: #4ade80;
+        }
+
+        .disconnected {
+            background: #991b1b;
+            color: #fca5a5;
+        }
+
+        .config-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 24px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            min-width: 0;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: #fff;
+            font-size: 0.95rem;
+        }
+
+        button {
+            padding: 10px 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: 0.2s;
+        }
+
+        .btn-primary {
+            background: #0284c7;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #0369a1;
+        }
+
+        .control-group {
+            background: #0f172a;
+            padding: 16px 20px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            border: 1px solid #334155;
+        }
+
+        .label-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-weight: 600;
+            gap: 10px;
+        }
+
+        .angle-val {
+            color: #38bdf8;
+            font-family: monospace;
+            font-size: 1.1rem;
+            white-space: nowrap;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            accent-color: #38bdf8;
+            cursor: pointer;
+            height: 8px;
+        }
+
+        .presets {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .btn-preset {
+            background: #334155;
+            color: #e2e8f0;
+        }
+
+        .btn-preset:hover {
+            background: #475569;
+        }
+
+        .footer {
+            text-align: center;
+            color: #94a3b8;
+            font-size: 0.8rem;
+            margin-top: 22px;
+        }
+
+        @media (max-width: 520px) {
+            .container {
+                padding: 18px;
+            }
+
+            .presets {
+                grid-template-columns: 1fr;
+            }
+
+            .config-box {
+                flex-direction: column;
+            }
+
+            .config-box button {
+                width: 100%;
+            }
+
+            h1 {
+                font-size: 1.25rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>Kendali Robot Arm 4-DoF (ESP32 IoT)</h1>
+
+        <!-- STATUS MQTT -->
+        <div class="status-bar">
+            <span>Status Broker MQTT:</span>
+            <span id="statusBadge" class="badge disconnected">
+                Terputus
+            </span>
+        </div>
+
+        <!-- KONFIGURASI DEVICE -->
+        <div class="config-box">
+            <input type="text" id="deviceId" value="arm_iot_01" placeholder="Masukkan Device ID ESP32">
+
+            <button class="btn-primary" onclick="connectMQTT()">
+                Hubungkan
+            </button>
+        </div>
+
+        <!-- SERVO BASE -->
+        <div class="control-group">
+            <div class="label-row">
+                <span>1. Base (Rotasi Pinggang)</span>
+                <span class="angle-val">
+                    <span id="val-base">90</span>°
+                </span>
+            </div>
+
+            <input type="range" id="slider-base" min="0" max="180" value="90" oninput="updateJoint('base', this.value)">
+        </div>
+
+        <!-- SERVO SHOULDER -->
+        <div class="control-group">
+            <div class="label-row">
+                <span>2. Shoulder (Lengan Bawah)</span>
+                <span class="angle-val">
+                    <span id="val-shoulder">90</span>°
+                </span>
+            </div>
+
+            <input type="range" id="slider-shoulder" min="0" max="180" value="90"
+                oninput="updateJoint('shoulder', this.value)">
+        </div>
+
+        <!-- SERVO ELBOW -->
+        <div class="control-group">
+            <div class="label-row">
+                <span>3. Elbow (Lengan Atas)</span>
+                <span class="angle-val">
+                    <span id="val-elbow">90</span>°
+                </span>
+            </div>
+
+            <input type="range" id="slider-elbow" min="0" max="180" value="90"
+                oninput="updateJoint('elbow', this.value)">
+        </div>
+
+        <!-- SERVO GRIPPER -->
+        <div class="control-group">
+            <div class="label-row">
+                <span>4. Gripper (Capit Penjepit)</span>
+                <span class="angle-val">
+                    <span id="val-gripper">45</span>°
+                </span>
+            </div>
+
+            <input type="range" id="slider-gripper" min="0" max="180" value="45"
+                oninput="updateJoint('gripper', this.value)">
+        </div>
+
+        <!-- TOMBOL PRESET -->
+        <div class="presets">
+
+            <button class="btn-preset" onclick="setPreset(90, 90, 90, 45)">
+                Home Position
+            </button>
+
+            <button class="btn-preset" onclick="setPreset(45, 135, 60, 20)">
+                Posisi Ambil
+            </button>
+
+            <button class="btn-preset" onclick="setPreset(140, 80, 110, 150)">
+                Posisi Taruh
+            </button>
+
+        </div>
+
+        <div class="footer">
+            IoT Robot Arm 4-DoF | ESP32 | MQTT HiveMQ
+        </div>
+
+    </div>
+
+    <script>
+
+        // =====================================
+        // KONFIGURASI MQTT
+        // =====================================
+
+        let client = null;
+
+        const brokerUrl = 'wss://broker.hivemq.com:8884/mqtt';
+
+        // =====================================
+        // FUNGSI STATUS MQTT
+        // =====================================
+
+        function setStatus(message, connected) {
+
+            const badge = document.getElementById('statusBadge');
+
+            badge.textContent = message;
+
+            badge.className = connected
+                ? 'badge connected'
+                : 'badge disconnected';
+        }
+
+        // =====================================
+        // KONEKSI MQTT
+        // =====================================
+
+        function connectMQTT() {
+
+            const devId = document.getElementById('deviceId')
+                .value.trim();
+
+            if (!devId) {
+                alert('Device ID tidak boleh kosong!');
+                return;
+            }
+
+            // Tutup koneksi sebelumnya
+            if (client) {
+                client.end(true);
+                client = null;
+            }
+
+            setStatus('Menghubungkan...', false);
+
+            client = mqtt.connect(brokerUrl, {
+                clientId: 'Dashboard_' +
+                    Math.random().toString(16).substring(2, 10),
+                clean: true,
+                connectTimeout: 10000,
+                reconnectPeriod: 3000
+            });
+
+            // Ketika berhasil terhubung
+            client.on('connect', function () {
+
+                console.log('MQTT Connected!');
+
+                setStatus('Terhubung (HiveMQ)', true);
+
+            });
+
+            // Ketika terjadi error
+            client.on('error', function (err) {
+
+                console.error('MQTT Error:', err);
+
+                setStatus('Error Koneksi', false);
+
+            });
+
+            // Ketika koneksi terputus
+            client.on('close', function () {
+
+                setStatus('Terputus', false);
+
+            });
+
+            // Ketika mencoba menghubungkan ulang
+            client.on('reconnect', function () {
+
+                setStatus('Menghubungkan Ulang...', false);
+
+            });
+
+        }
+
+        // =====================================
+        // FUNGSI KENDALI SERVO
+        // =====================================
+
+        function updateJoint(joint, angle) {
+
+            // Update tampilan sudut
+            document.getElementById('val-' + joint)
+                .textContent = angle;
+
+            // Ambil Device ID
+            const devId = document.getElementById('deviceId')
+                .value.trim();
+
+            // Pastikan MQTT terhubung
+            if (client && client.connected && devId !== '') {
+
+                const topic =
+                    `praktikum/${devId}/cmd/${joint}`;
+
+                // Kirim sudut ke ESP32
+                client.publish(
+                    topic,
+                    angle.toString(),
+                    { qos: 0 },
+                    function (err) {
+
+                        if (err) {
+                            console.error('Gagal mengirim:', err);
+                        } else {
+                            console.log(
+                                'Publish:', topic,
+                                'Sudut:', angle
+                            );
+                        }
+
+                    }
+                );
+
+            }
+
+        }
+
+        // =====================================
+        // FUNGSI PRESET POSISI ROBOT
+        // =====================================
+
+        function setPreset(base, shoulder, elbow, gripper) {
+
+            const joints = {
+                base: base,
+                shoulder: shoulder,
+                elbow: elbow,
+                gripper: gripper
+            };
+
+            for (const [key, value] of Object.entries(joints)) {
+
+                // Update slider
+                document.getElementById('slider-' + key)
+                    .value = value;
+
+                // Update tampilan dan kirim MQTT
+                updateJoint(key, value);
+
+            }
+
+        }
+
+        // =====================================
+        // OTOMATIS KONEKSI SAAT HALAMAN DIBUKA
+        // =====================================
+
+        window.addEventListener('load', function () {
+
+            connectMQTT();
+
+        });
+
+    </script>
+
+</body>
+
+</html>
